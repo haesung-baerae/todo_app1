@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase, Todo } from './lib/supabase';
+import type { User } from '@supabase/supabase-js';
+import Auth from './Auth';
 import { Plus, Trash2, Check } from 'lucide-react';
 
 export default function App() {
@@ -7,15 +9,48 @@ export default function App() {
   const [newTitle, setNewTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
-    fetchTodos();
+    // get current user and subscribe to auth changes
+    let sub: any;
+    (async () => {
+      const {
+        data: { user: currentUser },
+      } = await supabase.auth.getUser();
+      setUser(currentUser ?? null);
+      // subscribe
+      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        setUser(session?.user ?? null);
+      });
+      sub = data?.subscription;
+    })();
+
+    return () => {
+      if (sub && typeof sub.unsubscribe === 'function') sub.unsubscribe();
+    };
   }, []);
 
+  useEffect(() => {
+    if (user) fetchTodos();
+    else {
+      setTodos([]);
+      setLoading(false);
+    }
+  }, [user]);
+
   async function fetchTodos() {
+    setLoading(true);
+    if (!user) {
+      setTodos([]);
+      setLoading(false);
+      return;
+    }
+
     const { data, error } = await supabase
       .from('todos')
       .select('*')
+      .eq('user_id', user.id)
       .order('created_at', { ascending: false });
 
     if (!error && data) {
@@ -29,10 +64,12 @@ export default function App() {
     const trimmed = newTitle.trim();
     if (!trimmed) return;
 
+    if (!user) return;
+
     setAdding(true);
     const { data, error } = await supabase
       .from('todos')
-      .insert({ title: trimmed, is_done: false })
+      .insert({ title: trimmed, is_done: false, user_id: user.id })
       .select()
       .single();
 
@@ -44,10 +81,13 @@ export default function App() {
   }
 
   async function toggleDone(todo: Todo) {
+    if (!user) return;
+
     const { data, error } = await supabase
       .from('todos')
       .update({ is_done: !todo.is_done })
       .eq('id', todo.id)
+      .eq('user_id', user.id)
       .select()
       .single();
 
@@ -57,7 +97,9 @@ export default function App() {
   }
 
   async function deleteTodo(id: string) {
-    const { error } = await supabase.from('todos').delete().eq('id', id);
+    if (!user) return;
+
+    const { error } = await supabase.from('todos').delete().eq('id', id).eq('user_id', user.id);
     if (!error) {
       setTodos((prev) => prev.filter((t) => t.id !== id));
     }
@@ -65,12 +107,27 @@ export default function App() {
 
   const doneCnt = todos.filter((t) => t.is_done).length;
 
+  if (!user) return <Auth />;
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-start justify-center pt-16 px-4">
       <div className="w-full max-w-md">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-slate-800 tracking-tight">My Todos</h1>
+          <div className="flex items-center justify-between">
+            <h1 className="text-3xl font-bold text-slate-800 tracking-tight">My Todos</h1>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-slate-500">{user.email}</span>
+              <button
+                onClick={async () => {
+                  await supabase.auth.signOut();
+                }}
+                className="text-sm text-slate-600 hover:text-slate-800 ml-2"
+              >
+                로그아웃
+              </button>
+            </div>
+          </div>
           {!loading && (
             <p className="mt-1 text-sm text-slate-500">
               {doneCnt} / {todos.length} completed

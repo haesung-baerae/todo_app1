@@ -10,4 +10,5 @@ export interface Todo {
   title: string;
   is_done: boolean;
   created_at: string;
+  user_id?: string | null;
 }
