@@ -11,4 +11,12 @@ export interface Todo {
   is_done: boolean;
   created_at: string;
   user_id?: string | null;
+  category_id?: string | null;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  created_at: string;
+  user_id?: string | null;
 }
